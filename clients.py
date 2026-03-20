@@ -88,13 +88,13 @@ def load_clients():
 def clear_fields():
     """Désélectionne + vide tous les champs (corrigé)"""
 
-    # 🔴 1. Supprimer complètement la sélection
+    #  1. Supprimer complètement la sélection
     tree.selection_remove(tree.selection())
 
-    # 🔴 2. Supprimer le focus (TRÈS IMPORTANT)
+    #  2. Supprimer le focus (TRÈS IMPORTANT)
     tree.focus("")
 
-    # 🔴 3. Vider les champs
+    #  3. Vider les champs
     entry_nom.delete(0, END)
     entry_prenom.delete(0, END)
     entry_email.delete(0, END)
