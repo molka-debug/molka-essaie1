@@ -1,135 +1,224 @@
 # ================= IMPORTS =================
-from tkinter import *
+import customtkinter as ctk
 from tkinter import ttk
-import tkinter.messagebox as msg  # Pour les messages d'erreur ou confirmation
-from db import get_connection  # Fonction personnalisée pour se connecter à MySQL
-import csv  # Pour exporter les données en CSV
-import re  # Pour validation email
+import tkinter.messagebox as msg
+from db import get_connection
+import re
+import csv
 
-# ================= FENETRE PRINCIPALE =================
-root = Tk()
+# ================= CONFIG THEME =================
+ctk.set_appearance_mode("light")
+ctk.set_default_color_theme("blue")
+
+# ================= FENETRE =================
+root = ctk.CTk()
 root.title("Gestion Clients")
-root.geometry("1000x600")
+root.geometry("1100x650")
+root.minsize(900, 500)
 
-# ================= FRAME TREEVIEW =================
-tree_frame = Frame(root)
-tree_frame.pack(pady=10, fill=BOTH, expand=True)
+# ================= SWITCH THEME =================
+def toggle_theme():
+    current = ctk.get_appearance_mode()
+    if current == "Light":
+        ctk.set_appearance_mode("dark")
+    else:
+        ctk.set_appearance_mode("light")
 
-# Scrollbars verticales et horizontales
-scroll_y = Scrollbar(tree_frame, orient=VERTICAL)
-scroll_y.pack(side=RIGHT, fill=Y)
-scroll_x = Scrollbar(tree_frame, orient=HORIZONTAL)
-scroll_x.pack(side=BOTTOM, fill=X)
+theme_btn = ctk.CTkButton(root, text="🌙 / ☀️", width=50, command=toggle_theme)
+theme_btn.pack(anchor="ne", padx=10, pady=10)
+
+# ================= FRAME PRINCIPAL =================
+main_frame = ctk.CTkFrame(root)
+main_frame.pack(fill="both", expand=True, padx=10, pady=10)
 
 # ================= TREEVIEW =================
-tree = ttk.Treeview(
-    tree_frame,
-    columns=("id", "nom", "prenom", "email"),
-    show="headings",
-    yscrollcommand=scroll_y.set,
-    xscrollcommand=scroll_x.set,
-    height=15
-)
-scroll_y.config(command=tree.yview)
-scroll_x.config(command=tree.xview)
+tree_frame = ctk.CTkFrame(main_frame)
+tree_frame.pack(fill="both", expand=True, pady=10)
 
-# Colonnes
+tree = ttk.Treeview(tree_frame, columns=("id","nom","prenom","email"), show="headings")
+
 tree.heading("id", text="ID")
 tree.heading("nom", text="Nom")
 tree.heading("prenom", text="Prénom")
 tree.heading("email", text="Email")
 
-tree.column("id", width=50, anchor=CENTER)
-tree.column("nom", width=200, anchor=W)
-tree.column("prenom", width=200, anchor=W)
-tree.column("email", width=250, anchor=W)
+tree.column("id", width=50, anchor="center")
+tree.column("nom", width=150)
+tree.column("prenom", width=150)
+tree.column("email", width=200)
 
-tree.pack(fill=BOTH)
+tree.pack(fill="both", expand=True)
+
+# ================= REMPLISSAGE FORMULAIRE =================
+def fill_form(event=None):
+    selected = tree.focus()
+    if selected:
+        values = tree.item(selected)['values']
+
+        entry_nom.delete(0, "end")
+        entry_prenom.delete(0, "end")
+        entry_email.delete(0, "end")
+
+        entry_nom.insert(0, values[1])
+        entry_prenom.insert(0, values[2])
+        entry_email.insert(0, values[3])
+
+        entry_nom.configure(text_color=("black", "white"))
+        entry_prenom.configure(text_color=("black", "white"))
+        entry_email.configure(text_color=("black", "white"))
+
+tree.bind("<<TreeviewSelect>>", fill_form)
 
 # ================= FORMULAIRE =================
-form_frame = Frame(root)
+form_frame = ctk.CTkFrame(main_frame)
 form_frame.pack(pady=10)
 
-Label(form_frame, text="Nom").grid(row=0, column=0, padx=5, pady=5)
-entry_nom = Entry(form_frame)
-entry_nom.grid(row=0, column=1, padx=5, pady=5)
+def set_placeholder(entry, text):
+    entry.insert(0, text)
+    entry.configure(text_color=("black", "white"))
 
-Label(form_frame, text="Prénom").grid(row=1, column=0, padx=5, pady=5)
-entry_prenom = Entry(form_frame)
-entry_prenom.grid(row=1, column=1, padx=5, pady=5)
+    def on_focus_in(event):
+        if entry.get() == text:
+            entry.delete(0, "end")
+            entry.configure(text_color=("black", "white"))
 
-Label(form_frame, text="Email").grid(row=2, column=0, padx=5, pady=5)
-entry_email = Entry(form_frame)
-entry_email.grid(row=2, column=1, padx=5, pady=5)
+    def on_focus_out(event):
+        if entry.get() == "":
+            entry.insert(0, text)
+            entry.configure(text_color=("black", "white"))
+
+    entry.bind("<FocusIn>", on_focus_in)
+    entry.bind("<FocusOut>", on_focus_out)
+
+def create_input(parent, icon, placeholder, row):
+    frame = ctk.CTkFrame(parent)
+    frame.grid(row=row, column=0, pady=8, padx=10)
+
+    ctk.CTkLabel(frame, text=icon, width=30).pack(side="left", padx=5)
+
+    entry = ctk.CTkEntry(frame, width=250)
+    entry.pack(side="left", padx=5)
+
+    set_placeholder(entry, placeholder)
+
+    return entry
+
+entry_nom = create_input(form_frame, "👤", "Nom", 0)
+entry_prenom = create_input(form_frame, "👤", "Prénom", 1)
+entry_email = create_input(form_frame, "📧", "Email", 2)
 
 # ================= VALIDATION EMAIL =================
 def is_valid_email(email):
     pattern = r"^[\w\.-]+@[\w\.-]+\.\w+$"
     return re.match(pattern, email)
 
-# ================= FONCTION DE CHARGEMENT =================
+# ================= LOAD =================
 def load_clients():
-    """Charge les clients depuis la base MySQL dans le Treeview"""
     tree.delete(*tree.get_children())
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("SELECT id, nom, prenom, email FROM Clients")
         for row in cursor.fetchall():
-            tree.insert("", END, values=row)
+            tree.insert("", "end", values=row)
     except Exception as e:
         msg.showerror("Erreur", str(e))
     finally:
         cursor.close()
         conn.close()
 
-# ================= FONCTION AJOUTER =================
-# ================= FONCTION CLEAR =================
+# ================= CLEAR =================
 def clear_fields():
-    """Désélectionne + vide tous les champs (corrigé)"""
-
-    #  1. Supprimer complètement la sélection
     tree.selection_remove(tree.selection())
-
-    #  2. Supprimer le focus (TRÈS IMPORTANT)
     tree.focus("")
 
-    #  3. Vider les champs
-    entry_nom.delete(0, END)
-    entry_prenom.delete(0, END)
-    entry_email.delete(0, END)
+    for entry, text in [
+        (entry_nom, "Nom"),
+        (entry_prenom, "Prénom"),
+        (entry_email, "Email")
+    ]:
+        entry.delete(0, "end")
+        entry.insert(0, text)
+        entry.configure(text_color=("black", "white"))
 
-# ================= FONCTION AJOUTER =================
+# ================= ADD =================
 def add_client():
-    """Ajoute un client dans la base"""
+    nom = entry_nom.get()
+    prenom = entry_prenom.get()
+    email = entry_email.get()
 
-    nom = entry_nom.get().strip()
-    prenom = entry_prenom.get().strip()
-    email = entry_email.get().strip()
-
-    # Validation
-    if not nom or not prenom or not email:
-        msg.showerror("Erreur", "Veuillez remplir tous les champs")
+    if nom in ["", "Nom"] or prenom in ["", "Prénom"] or email in ["", "Email"]:
+        msg.showerror("Erreur", "Remplir tous les champs")
         return
 
-    if "@" not in email or "." not in email:
-        msg.showerror("Erreur", "Email incorrect")
+    if not is_valid_email(email):
+        msg.showerror("Erreur", "Email invalide")
         return
 
     try:
         conn = get_connection()
         cursor = conn.cursor()
 
-        # Vérifier doublon email
         cursor.execute("SELECT * FROM Clients WHERE email=%s", (email,))
         if cursor.fetchone():
-            msg.showerror("Erreur", "Email déjà existant")
+            msg.showerror("Erreur", "Email existe déjà")
             return
 
-        # INSERT
         cursor.execute(
-            "INSERT INTO Clients (nom, prenom, email) VALUES (%s, %s, %s)",
+            "INSERT INTO Clients (nom, prenom, email) VALUES (%s,%s,%s)",
             (nom, prenom, email)
+        )
+        conn.commit()
+
+        load_clients()
+        clear_fields()
+
+    except Exception as e:
+        msg.showerror("Erreur", str(e))
+    finally:
+        cursor.close()
+        conn.close()
+
+# ================= EDIT =================
+def edit_client():
+    selected = tree.focus()
+    if not selected:
+        msg.showerror("Erreur", "Sélectionnez un client")
+        return
+
+    values = tree.item(selected)['values']
+    client_id = values[0]
+
+    nom = entry_nom.get().strip()
+    prenom = entry_prenom.get().strip()
+    email = entry_email.get().strip()
+
+    if nom == "Nom":
+        nom = values[1]
+    if prenom == "Prénom":
+        prenom = values[2]
+    if email == "Email":
+        email = values[3]
+
+    if not is_valid_email(email):
+        msg.showerror("Erreur", "Email invalide")
+        return
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute(
+            "SELECT id FROM Clients WHERE email=%s AND id!=%s",
+            (email, client_id)
+        )
+        if cursor.fetchone():
+            msg.showerror("Erreur", "Email déjà utilisé")
+            return
+
+        cursor.execute(
+            "UPDATE Clients SET nom=%s, prenom=%s, email=%s WHERE id=%s",
+            (nom, prenom, email, client_id)
         )
 
         conn.commit()
@@ -137,7 +226,7 @@ def add_client():
         load_clients()
         clear_fields()
 
-        
+        msg.showinfo("Succès", "Client modifié avec succès")
 
     except Exception as e:
         msg.showerror("Erreur", str(e))
@@ -145,149 +234,53 @@ def add_client():
         cursor.close()
         conn.close()
 
-# ================= FONCTION MODIFIER =================
-def fill_form(event=None):
-    """Remplit le formulaire avec les valeurs du client sélectionné"""
-    selected = tree.focus()
-    if selected:
-        values = tree.item(selected)['values']
-        entry_nom.delete(0, END)
-        entry_prenom.delete(0, END)
-        entry_email.delete(0, END)
-        entry_nom.insert(0, values[1])
-        entry_prenom.insert(0, values[2])
-        entry_email.insert(0, values[3])
-
-# Lier le clic sur Treeview à cette fonction
-tree.bind("<<TreeviewSelect>>", fill_form)
-def edit_client():
-    selected = tree.focus()
-    if not selected:
-        msg.showerror("Erreur", "Sélectionnez un client à modifier")
-        return
-
-    values = tree.item(selected)['values']
-    client_id = values[0]
-
-    # Récupération des valeurs (garde l'ancienne si le champ est vide)
-    nom = entry_nom.get().strip() or values[1]
-    prenom = entry_prenom.get().strip() or values[2]
-    email = entry_email.get().strip() or values[3]
-
-    # Validation email seulement si modifié
-    if email != values[3] and not is_valid_email(email):
-        msg.showerror("Erreur", "Email invalide")
-        return
-
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-
-        # Vérification doublon email si modifié
-        if email != values[3]:
-            cursor.execute("SELECT id FROM Clients WHERE email=%s AND id!=%s", (email, client_id))
-            if cursor.fetchone():
-                msg.showerror("Erreur", "Email déjà utilisé par un autre client")
-                return
-
-        # Mise à jour
-        cursor.execute(
-            "UPDATE Clients SET nom=%s, prenom=%s, email=%s WHERE id=%s",
-            (nom, prenom, email, client_id)
-        )
-        conn.commit()
-        
-        # Rafraîchir l'affichage et vider les champs
-        load_clients()
-        entry_nom.delete(0, END)
-        entry_prenom.delete(0, END)
-        entry_email.delete(0, END)
-        msg.showinfo("Succès", "Client mis à jour avec succès")
-
-    except Exception as e:
-        msg.showerror("Erreur", f"Erreur lors de la modification : {e}")
-    finally:
-        if conn:
-            cursor.close()
-            conn.close()
-
-# ================= FONCTION SUPPRIMER =================
+# ================= DELETE =================
 def delete_client():
     selected = tree.focus()
     if not selected:
-        msg.showerror("Erreur", "Sélectionnez un client à supprimer")
+        msg.showerror("Erreur", "Sélectionner un client")
         return
 
-    if not msg.askyesno("Confirmation", "Voulez-vous vraiment supprimer ce client ?"):
+    if not msg.askyesno("Confirmation", "Supprimer ?"):
         return
 
     try:
         conn = get_connection()
         cursor = conn.cursor()
+
         client_id = tree.item(selected)['values'][0]
         cursor.execute("DELETE FROM Clients WHERE id=%s", (client_id,))
         conn.commit()
+
         load_clients()
+
     except Exception as e:
         msg.showerror("Erreur", str(e))
     finally:
         cursor.close()
         conn.close()
 
-# ================= BARRE DE RECHERCHE =================
-def search_clients(event=None):
-    """Recherche dynamique par nom ou prénom"""
-    keyword = entry_search.get().strip()
-    tree.delete(*tree.get_children())
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            """SELECT id, nom, prenom, email 
-               FROM Clients 
-               WHERE nom LIKE %s 
-               OR prenom LIKE %s 
-               OR email LIKE %s""",
-            (f"%{keyword}%", f"%{keyword}%", f"%{keyword}%")
-        )
-        for row in cursor.fetchall():
-            tree.insert("", END, values=row)
-    except Exception as e:
-        msg.showerror("Erreur", str(e))
-    finally:
-        cursor.close()
-        conn.close()
+# ================= BUTTONS =================
+btn_frame = ctk.CTkFrame(main_frame)
+btn_frame.pack(pady=10)
 
-
-
-search_frame = Frame(root)
-search_frame.pack(pady=5)
-Label(search_frame, text="Recherche").pack(side=LEFT)
-entry_search = Entry(search_frame)
-entry_search.pack(side=LEFT, padx=5)
-Button(search_frame, text="Rechercher", command=search_clients).pack(side=LEFT)
+ctk.CTkButton(btn_frame, text="Nouveau", command=clear_fields).grid(row=0, column=0, padx=10)
+ctk.CTkButton(btn_frame, text="Ajouter", command=add_client).grid(row=0, column=1, padx=10)
+ctk.CTkButton(btn_frame, text="Modifier", command=edit_client).grid(row=0, column=2, padx=10)
+ctk.CTkButton(btn_frame, text="Supprimer", command=delete_client).grid(row=0, column=3, padx=10)
 
 # ================= EXPORT CSV =================
 def export_csv():
-    with open("clients_export.csv", "w", newline="", encoding="utf-8") as f:
+    with open("clients.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["ID", "Nom", "Prénom", "Email"])
-        for row_id in tree.get_children():
-            writer.writerow(tree.item(row_id)['values'])
-    msg.showinfo("Export", "Export CSV effectué avec succès !")
+        writer.writerow(["ID","Nom","Prenom","Email"])
+        for row in tree.get_children():
+            writer.writerow(tree.item(row)['values'])
 
-Button(root, text="Exporter CSV", command=export_csv).pack(pady=5)
+    msg.showinfo("Export", "Export réussi")
 
-# ================= BOUTONS AJOUT / MODIF / SUPPR =================
-button_frame = Frame(root)
-button_frame.pack(pady=5)
+ctk.CTkButton(root, text="Exporter CSV", command=export_csv).pack(pady=5)
 
-Button(button_frame, text="Nouveau", command=clear_fields, width=15).grid(row=0, column=0, padx=5)
-Button(button_frame, text="Ajouter", command=add_client, width=15).grid(row=0, column=1, padx=5)
-Button(button_frame, text="Modifier", command=edit_client, width=15).grid(row=0, column=2, padx=5)
-Button(button_frame, text="Supprimer", command=delete_client, width=15).grid(row=0, column=3, padx=5)
-
-# ================= INITIALISATION =================
+# ================= INIT =================
 load_clients()
 root.mainloop()
