@@ -17,12 +17,31 @@ root.geometry("1100x650")
 root.minsize(900, 500)
 
 # ================= SWITCH THEME =================
+def apply_scrollbar_style():
+    style = ttk.Style()
+    mode = ctk.get_appearance_mode()
+    if mode == "Dark":
+        style.configure("Vertical.TScrollbar",
+            background="#2b2b2b", troughcolor="#1a1a1a",
+            arrowcolor="white", bordercolor="#2b2b2b")
+        style.configure("Horizontal.TScrollbar",
+            background="#2b2b2b", troughcolor="#1a1a1a",
+            arrowcolor="white", bordercolor="#2b2b2b")
+    else:
+        style.configure("Vertical.TScrollbar",
+            background="#d0d0d0", troughcolor="#f0f0f0",
+            arrowcolor="black", bordercolor="#d0d0d0")
+        style.configure("Horizontal.TScrollbar",
+            background="#d0d0d0", troughcolor="#f0f0f0",
+            arrowcolor="black", bordercolor="#d0d0d0")
+
 def toggle_theme():
     current = ctk.get_appearance_mode()
     if current == "Light":
         ctk.set_appearance_mode("dark")
     else:
         ctk.set_appearance_mode("light")
+    apply_scrollbar_style()
 
 theme_btn = ctk.CTkButton(root, text="🌙 / ☀️", width=50, command=toggle_theme)
 theme_btn.pack(anchor="ne", padx=10, pady=10)
@@ -31,7 +50,7 @@ theme_btn.pack(anchor="ne", padx=10, pady=10)
 main_frame = ctk.CTkFrame(root)
 main_frame.pack(fill="both", expand=True, padx=10, pady=10)
 
-# ================= TREEVIEW =================
+# ================= TREEVIEW + SCROLLBARS =================
 tree_frame = ctk.CTkFrame(main_frame)
 tree_frame.pack(fill="both", expand=True, pady=10)
 
@@ -47,27 +66,13 @@ tree.column("nom", width=150)
 tree.column("prenom", width=150)
 tree.column("email", width=200)
 
+scrollbar_y = ttk.Scrollbar(tree_frame, orient="vertical", command=tree.yview)
+scrollbar_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=tree.xview)
+tree.configure(yscrollcommand=scrollbar_y.set, xscrollcommand=scrollbar_x.set)
+
+scrollbar_y.pack(side="right", fill="y")
+scrollbar_x.pack(side="bottom", fill="x")
 tree.pack(fill="both", expand=True)
-
-# ================= REMPLISSAGE FORMULAIRE =================
-def fill_form(event=None):
-    selected = tree.focus()
-    if selected:
-        values = tree.item(selected)['values']
-
-        entry_nom.delete(0, "end")
-        entry_prenom.delete(0, "end")
-        entry_email.delete(0, "end")
-
-        entry_nom.insert(0, values[1])
-        entry_prenom.insert(0, values[2])
-        entry_email.insert(0, values[3])
-
-        entry_nom.configure(text_color=("black", "white"))
-        entry_prenom.configure(text_color=("black", "white"))
-        entry_email.configure(text_color=("black", "white"))
-
-tree.bind("<<TreeviewSelect>>", fill_form)
 
 # ================= FORMULAIRE =================
 form_frame = ctk.CTkFrame(main_frame)
@@ -107,6 +112,82 @@ entry_nom = create_input(form_frame, "👤", "Nom", 0)
 entry_prenom = create_input(form_frame, "👤", "Prénom", 1)
 entry_email = create_input(form_frame, "📧", "Email", 2)
 
+# ================= BARRE DE RECHERCHE =================
+def search_clients(event=None):
+    keyword = entry_search.get().strip()
+    if not keyword:
+        load_clients()
+        return
+    tree.delete(*tree.get_children())
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            """SELECT id, nom, prenom, email 
+               FROM Clients 
+               WHERE nom LIKE %s 
+               OR prenom LIKE %s 
+               OR email LIKE %s""",
+            (f"%{keyword}%", f"%{keyword}%", f"%{keyword}%")
+        )
+        for row in cursor.fetchall():
+            tree.insert("", "end", values=row)
+    except Exception as e:
+        msg.showerror("Erreur", str(e))
+    finally:
+        cursor.close()
+        conn.close()
+
+search_frame = ctk.CTkFrame(main_frame)
+search_frame.pack(pady=5, padx=10, fill="x")
+
+ctk.CTkLabel(search_frame, text="🔍 Recherche :").pack(side="left", padx=(10, 5))
+
+entry_search = ctk.CTkEntry(search_frame, width=300, placeholder_text="Nom, prénom ou email...")
+entry_search.pack(side="left", padx=5)
+
+ctk.CTkButton(search_frame, text="Rechercher", width=110, command=search_clients).pack(side="left", padx=5)
+ctk.CTkButton(search_frame, text="✖ Effacer", width=90, command=lambda: [entry_search.delete(0, "end"), load_clients()]).pack(side="left", padx=5)
+
+entry_search.bind("<Return>", search_clients)
+
+# ================= BOUTONS =================
+btn_frame = ctk.CTkFrame(main_frame)
+btn_frame.pack(pady=10)
+
+ctk.CTkButton(btn_frame, text="Nouveau", command=lambda: clear_fields()).grid(row=0, column=0, padx=10)
+ctk.CTkButton(btn_frame, text="Ajouter", command=lambda: add_client()).grid(row=0, column=1, padx=10)
+ctk.CTkButton(btn_frame, text="Modifier", command=lambda: edit_client()).grid(row=0, column=2, padx=10)
+ctk.CTkButton(btn_frame, text="Supprimer", command=lambda: delete_client()).grid(row=0, column=3, padx=10)
+
+# ================= EXPORT CSV =================
+def export_csv():
+    with open("clients.csv", "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["ID","Nom","Prenom","Email"])
+        for row in tree.get_children():
+            writer.writerow(tree.item(row)['values'])
+    msg.showinfo("Export", "Export réussi")
+
+ctk.CTkButton(root, text="Exporter CSV", command=export_csv).pack(pady=5)
+
+# ================= REMPLISSAGE FORMULAIRE =================
+def fill_form(event=None):
+    selected = tree.focus()
+    if selected:
+        values = tree.item(selected)['values']
+        entry_nom.delete(0, "end")
+        entry_prenom.delete(0, "end")
+        entry_email.delete(0, "end")
+        entry_nom.insert(0, values[1])
+        entry_prenom.insert(0, values[2])
+        entry_email.insert(0, values[3])
+        entry_nom.configure(text_color=("black", "white"))
+        entry_prenom.configure(text_color=("black", "white"))
+        entry_email.configure(text_color=("black", "white"))
+
+tree.bind("<<TreeviewSelect>>", fill_form)
+
 # ================= VALIDATION EMAIL =================
 def is_valid_email(email):
     pattern = r"^[\w\.-]+@[\w\.-]+\.\w+$"
@@ -131,7 +212,6 @@ def load_clients():
 def clear_fields():
     tree.selection_remove(tree.selection())
     tree.focus("")
-
     for entry, text in [
         (entry_nom, "Nom"),
         (entry_prenom, "Prénom"),
@@ -158,21 +238,17 @@ def add_client():
     try:
         conn = get_connection()
         cursor = conn.cursor()
-
         cursor.execute("SELECT * FROM Clients WHERE email=%s", (email,))
         if cursor.fetchone():
             msg.showerror("Erreur", "Email existe déjà")
             return
-
         cursor.execute(
             "INSERT INTO Clients (nom, prenom, email) VALUES (%s,%s,%s)",
             (nom, prenom, email)
         )
         conn.commit()
-
         load_clients()
         clear_fields()
-
     except Exception as e:
         msg.showerror("Erreur", str(e))
     finally:
@@ -193,12 +269,9 @@ def edit_client():
     prenom = entry_prenom.get().strip()
     email = entry_email.get().strip()
 
-    if nom == "Nom":
-        nom = values[1]
-    if prenom == "Prénom":
-        prenom = values[2]
-    if email == "Email":
-        email = values[3]
+    if nom == "Nom": nom = values[1]
+    if prenom == "Prénom": prenom = values[2]
+    if email == "Email": email = values[3]
 
     if not is_valid_email(email):
         msg.showerror("Erreur", "Email invalide")
@@ -207,7 +280,6 @@ def edit_client():
     try:
         conn = get_connection()
         cursor = conn.cursor()
-
         cursor.execute(
             "SELECT id FROM Clients WHERE email=%s AND id!=%s",
             (email, client_id)
@@ -215,19 +287,14 @@ def edit_client():
         if cursor.fetchone():
             msg.showerror("Erreur", "Email déjà utilisé")
             return
-
         cursor.execute(
             "UPDATE Clients SET nom=%s, prenom=%s, email=%s WHERE id=%s",
             (nom, prenom, email, client_id)
         )
-
         conn.commit()
-
         load_clients()
         clear_fields()
-
         msg.showinfo("Succès", "Client modifié avec succès")
-
     except Exception as e:
         msg.showerror("Erreur", str(e))
     finally:
@@ -247,40 +314,17 @@ def delete_client():
     try:
         conn = get_connection()
         cursor = conn.cursor()
-
         client_id = tree.item(selected)['values'][0]
         cursor.execute("DELETE FROM Clients WHERE id=%s", (client_id,))
         conn.commit()
-
         load_clients()
-
     except Exception as e:
         msg.showerror("Erreur", str(e))
     finally:
         cursor.close()
         conn.close()
 
-# ================= BUTTONS =================
-btn_frame = ctk.CTkFrame(main_frame)
-btn_frame.pack(pady=10)
-
-ctk.CTkButton(btn_frame, text="Nouveau", command=clear_fields).grid(row=0, column=0, padx=10)
-ctk.CTkButton(btn_frame, text="Ajouter", command=add_client).grid(row=0, column=1, padx=10)
-ctk.CTkButton(btn_frame, text="Modifier", command=edit_client).grid(row=0, column=2, padx=10)
-ctk.CTkButton(btn_frame, text="Supprimer", command=delete_client).grid(row=0, column=3, padx=10)
-
-# ================= EXPORT CSV =================
-def export_csv():
-    with open("clients.csv", "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow(["ID","Nom","Prenom","Email"])
-        for row in tree.get_children():
-            writer.writerow(tree.item(row)['values'])
-
-    msg.showinfo("Export", "Export réussi")
-
-ctk.CTkButton(root, text="Exporter CSV", command=export_csv).pack(pady=5)
-
 # ================= INIT =================
+apply_scrollbar_style()
 load_clients()
 root.mainloop()
